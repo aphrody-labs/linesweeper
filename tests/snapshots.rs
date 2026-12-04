@@ -1,9 +1,9 @@
 use kurbo::{Affine, BezPath, ParamCurve as _, Point, Rect, Vec2};
 use libtest_mimic::{Arguments, Failed, Trial};
 use linesweeper::{
-    sweep::{SweepLineBuffers, SweepLineRange, SweepLineRangeBuffers, Sweeper},
-    topology::Topology,
     Segment, Segments,
+    sweep::{SweepLineBuffers, SweepLineRange, SweepLineRangeBuffers, Sweeper, Correctness},
+    topology::Topology,
 };
 use std::{
     collections::HashMap,
@@ -59,7 +59,9 @@ fn position_snapshot_diffs() -> Vec<Trial> {
         .map(|p| {
             let p = p.unwrap();
             let name = input_path_base(&p).display().to_string();
-            Trial::test(name, || generate_position_snapshot(p))
+            Trial::test(name, || {
+                generate_position_snapshot(p.clone(), false).and(generate_position_snapshot(p, true))
+            })
         })
         .collect()
 }
@@ -73,7 +75,9 @@ fn output_snapshot_diffs() -> Vec<Trial> {
         .map(|p| {
             let p = p.unwrap();
             let name = input_path_base(&p).display().to_string();
-            Trial::test(name, || generate_output_snapshot(p))
+            Trial::test(name, || {
+                generate_output_snapshot(p.clone(), false).and(generate_output_snapshot(p, true))
+            })
         })
         .collect()
 }
@@ -84,17 +88,23 @@ fn input_path_base(input_path: &Path) -> &Path {
     input_path.strip_prefix(base).unwrap()
 }
 
-fn output_path_for(input_path: &Path) -> PathBuf {
+fn output_path_for(input_path: &Path, correct: bool) -> PathBuf {
     let mut ws: PathBuf = std::env::var_os("CARGO_MANIFEST_DIR").unwrap().into();
     ws.push("target/snapshots/snapshots");
+    if correct {
+        ws.push("correct");
+    }
     ws.push(input_path);
     ws.set_extension("png");
     ws
 }
 
-fn saved_snapshot_path_for(input_path: &Path) -> PathBuf {
+fn saved_snapshot_path_for(input_path: &Path, correct: bool) -> PathBuf {
     let mut ws: PathBuf = std::env::var_os("CARGO_MANIFEST_DIR").unwrap().into();
     ws.push("tests/snapshots/snapshots");
+    if correct {
+        ws.push("correct");
+    }
     ws.push(input_path);
     ws.set_extension("png");
     ws
@@ -387,19 +397,19 @@ fn generate_sweep_snapshot(path: PathBuf) -> Result<(), Failed> {
     }
 
     let base_path = input_path_base(&path);
-    let out_path = output_path_for(base_path);
+    let out_path = output_path_for(base_path, false);
     std::fs::create_dir_all(out_path.parent().unwrap()).unwrap();
     pixmap.save_png(&out_path).unwrap();
 
     let new_image = kompari::load_image(&out_path)?;
-    let snapshot = kompari::load_image(&saved_snapshot_path_for(base_path))?;
+    let snapshot = kompari::load_image(&saved_snapshot_path_for(base_path, false))?;
     match kompari::compare_images(&snapshot, &new_image) {
         kompari::ImageDifference::None => Ok(()),
         _ => Err("image comparison failed".into()),
     }
 }
 
-fn generate_position_snapshot(path: PathBuf) -> Result<(), Failed> {
+fn generate_position_snapshot(path: PathBuf, correct: bool) -> Result<(), Failed> {
     let input = std::fs::read_to_string(&path).unwrap();
     let tree = usvg::Tree::from_str(&input, &usvg::Options::default()).unwrap();
     let bezs = linesweeper_util::svg_to_bezpaths(&tree);
@@ -410,7 +420,9 @@ fn generate_position_snapshot(path: PathBuf) -> Result<(), Failed> {
         .collect();
 
     let eps = 16.0;
-    let top = Topology::from_paths_binary(&bez, &BezPath::new(), eps).unwrap();
+    let correctness = if correct { Correctness::ReallyCorrect } else { Correctness::GoodEnough };
+    let top =
+        Topology::<i32>::from_paths_with_correctness([(&bez, ())], eps, correctness).unwrap();
     let out_paths = top.compute_positions();
 
     let pad = 2.0 * eps;
@@ -465,19 +477,19 @@ fn generate_position_snapshot(path: PathBuf) -> Result<(), Failed> {
         }
     }
     let base_path = input_path_base(&path);
-    let out_path = output_path_for(base_path);
+    let out_path = output_path_for(base_path, correct);
     std::fs::create_dir_all(out_path.parent().unwrap()).unwrap();
     pixmap.save_png(&out_path).unwrap();
 
     let new_image = kompari::load_image(&out_path)?;
-    let snapshot = kompari::load_image(&saved_snapshot_path_for(base_path))?;
+    let snapshot = kompari::load_image(&saved_snapshot_path_for(base_path, correct))?;
     match kompari::compare_images(&snapshot, &new_image) {
         kompari::ImageDifference::None => Ok(()),
         _ => Err("image comparison failed".into()),
     }
 }
 
-fn generate_output_snapshot(path: PathBuf) -> Result<(), Failed> {
+fn generate_output_snapshot(path: PathBuf, correct: bool) -> Result<(), Failed> {
     let input = std::fs::read_to_string(&path).unwrap();
     let tree = usvg::Tree::from_str(&input, &usvg::Options::default()).unwrap();
     let bezs = linesweeper_util::svg_to_bezpaths(&tree);
@@ -488,7 +500,9 @@ fn generate_output_snapshot(path: PathBuf) -> Result<(), Failed> {
         .collect();
 
     let eps = 1.0;
-    let top = Topology::from_path(&bez, eps).unwrap();
+    let correctness = if correct { Correctness::ReallyCorrect } else { Correctness::GoodEnough };
+    let top =
+        Topology::<i32>::from_paths_with_correctness([(&bez, ())], eps, correctness).unwrap();
     let contours = top.contours(|w| w % 2 == 0);
 
     let pad = 2.0 * eps;
@@ -540,12 +554,12 @@ fn generate_output_snapshot(path: PathBuf) -> Result<(), Failed> {
         }
     }
     let base_path = input_path_base(&path);
-    let out_path = output_path_for(base_path);
+    let out_path = output_path_for(base_path, correct);
     std::fs::create_dir_all(out_path.parent().unwrap()).unwrap();
     pixmap.save_png(&out_path).unwrap();
 
     let new_image = kompari::load_image(&out_path)?;
-    let snapshot = kompari::load_image(&saved_snapshot_path_for(base_path))?;
+    let snapshot = kompari::load_image(&saved_snapshot_path_for(base_path, correct))?;
     match kompari::compare_images(&snapshot, &new_image) {
         kompari::ImageDifference::None => Ok(()),
         _ => Err("image comparison failed".into()),

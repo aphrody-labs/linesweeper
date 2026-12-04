@@ -4,32 +4,15 @@ expression: "(top, contours)"
 ---
 (Topology(
   eps: 0.000001,
+  correctness: GoodEnough,
   tag: [
     (),
     (),
     (),
     (),
   ],
-  open_segs: [
-    [],
-    [],
-    [],
-    [],
-  ],
   winding: OutputSegVec(
     inner: [
-      HalfSegmentWindingNumbers(
-        counter_clockwise: -1,
-        clockwise: 0,
-      ),
-      HalfSegmentWindingNumbers(
-        counter_clockwise: 0,
-        clockwise: -1,
-      ),
-      HalfSegmentWindingNumbers(
-        counter_clockwise: -1,
-        clockwise: 0,
-      ),
       HalfSegmentWindingNumbers(
         counter_clockwise: 1,
         clockwise: 0,
@@ -39,8 +22,20 @@ expression: "(top, contours)"
         clockwise: 1,
       ),
       HalfSegmentWindingNumbers(
+        counter_clockwise: 1,
+        clockwise: 0,
+      ),
+      HalfSegmentWindingNumbers(
+        counter_clockwise: -1,
+        clockwise: 0,
+      ),
+      HalfSegmentWindingNumbers(
         counter_clockwise: 0,
-        clockwise: 1,
+        clockwise: -1,
+      ),
+      HalfSegmentWindingNumbers(
+        counter_clockwise: 0,
+        clockwise: -1,
       ),
     ],
   ),
@@ -56,15 +51,15 @@ expression: "(top, contours)"
       ),
       Point(
         y: 0.0,
-        x: 0.0000000000000001249000902703301,
+        x: 0.00000000000000016653345369377348,
       ),
       Point(
         y: 0.0,
         x: 1.0,
       ),
       Point(
-        y: 0.2886751345948128,
-        x: 0.7698003589195009,
+        y: 0.28867513459481287,
+        x: 0.7698003589195007,
       ),
     ],
   ),
@@ -271,17 +266,17 @@ expression: "(top, contours)"
           x: -1.0,
           y: 0.0,
         )),
-        LineTo(Point(
-          x: 0.0000000000000001249000902703301,
-          y: 0.0,
-        )),
         CurveTo(Point(
-          x: -0.5,
-          y: -0.25,
-        ), Point(
           x: -1.0,
           y: -0.5,
         ), Point(
+          x: -0.5,
+          y: -0.25,
+        ), Point(
+          x: 0.0,
+          y: 0.0,
+        )),
+        LineTo(Point(
           x: -1.0,
           y: 0.0,
         )),
@@ -293,21 +288,21 @@ expression: "(top, contours)"
     Contour(
       path: BezPath([
         MoveTo(Point(
-          x: 0.0000000000000001249000902703301,
-          y: 0.0,
-        )),
-        CurveTo(Point(
-          x: 0.5,
-          y: 0.25,
-        ), Point(
-          x: 1.0,
-          y: 0.5,
-        ), Point(
-          x: 1.0,
+          x: 0.00000000000000016653345369377348,
           y: 0.0,
         )),
         LineTo(Point(
-          x: 0.0000000000000001249000902703301,
+          x: 1.0,
+          y: 0.0,
+        )),
+        CurveTo(Point(
+          x: 1.0,
+          y: 0.5,
+        ), Point(
+          x: 0.5,
+          y: 0.25,
+        ), Point(
+          x: 0.0,
           y: 0.0,
         )),
         ClosePath,

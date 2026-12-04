@@ -2,18 +2,24 @@
 
 use arbitrary::Unstructured;
 use kurbo::{CubicBez, Point};
+use polycool::Quadratic;
 
-use crate::{curve::Quadratic, geom};
+use crate::geom;
 
-/// Generate an arbitrary float in some range.
+/// Generates a float between finite, strictly increasing bounds. Invalid bounds return an error.
 pub fn float_in_range(
     start: f64,
     end: f64,
     u: &mut Unstructured<'_>,
 ) -> Result<f64, arbitrary::Error> {
+    if !start.is_finite() || !end.is_finite() || start >= end {
+        return Err(arbitrary::Error::EmptyChoose);
+    }
     let num: u32 = u.arbitrary()?;
     let t = num as f64 / u32::MAX as f64;
-    Ok((start + t * (end - start)).clamp(start, end))
+    // Craft patch (wide float range): `end - start` overflows for a range wider
+    // than `f64::MAX`, so the value is interpolated from each end.
+    Ok((start * (1.0 - t) + end * t).clamp(start, end))
 }
 
 fn float(u: &mut Unstructured<'_>) -> Result<f64, arbitrary::Error> {
@@ -70,19 +76,21 @@ pub fn monotonic_bezier(u: &mut Unstructured<'_>) -> Result<CubicBez, arbitrary:
     let p2 = point_at_most(p3.y, u)?;
 
     let ret = CubicBez::new(p0, p1, p2, p3);
-    Ok(geom::monotonic_pieces(ret)
+    Ok(geom::monotonic_cubic_pieces(ret)
         .into_iter()
-        .find(|c| c.piece.p0.y < c.piece.p3.y)
-        // unwrap: we started with p0 having smaller y, so there must be
-        // a monotonic component that's increasing in y.
+        .find(|x| x.piece.end().y > x.piece.start().y)
         .unwrap()
-        .piece)
+        .piece
+        .to_kurbo_cubic())
 }
 
 /// Generate an arbitrary cubic Bezier, guaranteed to be monotonically increasing in y.
 ///
 /// This generated Bezier has a chance to be "close" to `first`, for example by starting
 /// at the same point or with the same tangent.
+///
+/// Returns [`arbitrary::Error::IncorrectFormat`] when the generated control points
+/// have no piece that increases in y.
 pub fn another_monotonic_bezier(
     u: &mut Unstructured<'_>,
     first: &CubicBez,
@@ -102,11 +110,13 @@ pub fn another_monotonic_bezier(
     let p2 = point_at_most(p3.y, u)?;
 
     let ret = CubicBez::new(p0, p1, p2, p3);
-    Ok(geom::monotonic_pieces(ret)
+    // Craft patch (flat cubic): when every control point has the same y there is
+    // no increasing piece, and returning `ret` gave a horizontal cubic.
+    geom::monotonic_cubic_pieces(ret)
         .into_iter()
-        .next()
-        .map(|c| c.piece)
-        .unwrap_or(ret))
+        .find(|x| x.piece.end().y > x.piece.start().y)
+        .map(|c| c.piece.to_kurbo_cubic())
+        .ok_or(arbitrary::Error::IncorrectFormat)
 }
 
 /// Generate an arbitrary quadratic function, with coefficients of roughly the scale `size`.
@@ -117,7 +127,7 @@ pub fn quadratic(size: f64, u: &mut Unstructured<'_>) -> Result<Quadratic, arbit
         let c1 = another_float_in_range(c2, -size, size, u)?;
         let c0 = another_float_in_range(c1, -size, size, u)?;
 
-        Ok(Quadratic { c2, c1, c0 })
+        Ok(Quadratic::new([c0, c1, c2]))
     } else {
         // Generate the roots, with a bias towards an almost-repeated root.
         let size = size.sqrt();
@@ -126,10 +136,78 @@ pub fn quadratic(size: f64, u: &mut Unstructured<'_>) -> Result<Quadratic, arbit
         let r2 = another_float_in_range(r1, -size, size, u)?;
         let scale = float_in_range(-size, size, u)?;
 
-        Ok(Quadratic {
-            c2: scale,
-            c1: -scale * (r1 + r2),
-            c0: scale * r1 * r2,
-        })
+        Ok(Quadratic::new([scale * r1 * r2, -scale * (r1 + r2), scale]))
+    }
+}
+
+// Craft patch (wide float range).
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extreme_numeric_float_bounds_are_finite_and_increasing() {
+        for (start, end) in [
+            (f64::NAN, 1.0),
+            (0.0, f64::NAN),
+            (f64::NEG_INFINITY, 1.0),
+            (0.0, f64::INFINITY),
+            (1.0, 1.0),
+            (2.0, 1.0),
+        ] {
+            assert!(float_in_range(start, end, &mut Unstructured::new(&[0; 4])).is_err());
+        }
+    }
+
+    #[test]
+    fn float_in_range_handles_a_range_wider_than_f64_max() {
+        let (start, end) = (-1e308, 1e308);
+        for bytes in [[0u8; 4], [0x80, 0, 0, 0], [0, 0, 0, 0x80], [0xff; 4]] {
+            let x = float_in_range(start, end, &mut Unstructured::new(&bytes)).unwrap();
+            assert!(
+                x.is_finite() && (start..=end).contains(&x),
+                "{x} for {bytes:?}"
+            );
+        }
+        assert_eq!(
+            float_in_range(start, end, &mut Unstructured::new(&[0u8; 4])).unwrap(),
+            start
+        );
+        assert_eq!(
+            float_in_range(start, end, &mut Unstructured::new(&[0xff; 4])).unwrap(),
+            end
+        );
+    }
+}
+
+// Craft patch (flat cubic).
+#[cfg(test)]
+mod flat_cubic_tests {
+    use super::*;
+
+    #[test]
+    fn another_monotonic_bezier_increases_in_y_or_fails() {
+        // `first` starts with a horizontal tangent.
+        let first = CubicBez::new((0.0, 0.0), (1.0, 0.0), (2.0, 1.0), (3.0, 1.0));
+        // The same start and tangent as `first`, `p3.y` at its minimum of 0 and
+        // `p2.y` at its maximum of 0: every control point has y = 0.
+        let flat = [
+            1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff,
+        ];
+        assert_eq!(
+            another_monotonic_bezier(&mut Unstructured::new(&flat), &first),
+            Err(arbitrary::Error::IncorrectFormat)
+        );
+        let bytes: Vec<u8> = (0..=255u8)
+            .cycle()
+            .take(4096)
+            .map(|b| b.wrapping_mul(37))
+            .collect();
+        let mut u = Unstructured::new(&bytes);
+        while !u.is_empty() {
+            if let Ok(c) = another_monotonic_bezier(&mut u, &first) {
+                assert!(c.p3.y > c.p0.y, "{c:?}");
+            }
+        }
     }
 }

@@ -1,3 +1,5 @@
 /target
 docs/sweep.pdf
-**/*.svg
+result
+ignore
+.config/selfci/local.yaml

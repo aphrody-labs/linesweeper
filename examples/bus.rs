@@ -47,6 +47,23 @@ impl WindingNumber for Windings {
             },
         }
     }
+
+    fn of_tag(&self, tag: Self::Tag) -> Self {
+        match tag {
+            Tag::Main => Self {
+                main: self.main,
+                ..Default::default()
+            },
+            Tag::Cutout => Self {
+                cutout: self.cutout,
+                ..Default::default()
+            },
+            Tag::Modifier => Self {
+                modifier: self.modifier,
+                ..Default::default()
+            },
+        }
+    }
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -83,10 +100,8 @@ pub fn main() -> anyhow::Result<()> {
     let pad = 1.0 + eps;
     let one_width = max_x - min_x + 2.0 * pad;
     let one_height = max_y - min_y + 2.0 * pad;
-    let mut doc = svg::Document::new().set(
-        "viewBox",
-        (min_x - pad, min_y - pad, one_width * 3.0, one_height * 2.0),
-    );
+    let mut doc =
+        svg::Document::new().set("viewBox", (min_x - pad, min_y - pad, one_width, one_height));
 
     let contours = top.contours(|w| {
         let inside = |winding| winding != 0;
